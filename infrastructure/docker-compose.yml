@@ -1,0 +1,106 @@
+# DocPulse local infrastructure.
+#
+#   docker compose -f infrastructure/docker-compose.yml up -d            # postgres, redis, minio
+#   docker compose -f infrastructure/docker-compose.yml --profile app up  # + API and Celery worker in containers
+#
+# Host ports are deliberately non-default (5409/6309/9009/9019/8009) so DocPulse can run
+# next to other local stacks.
+name: docpulse
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: docpulse
+      POSTGRES_PASSWORD: docpulse
+      POSTGRES_DB: docpulse
+    ports:
+      - "127.0.0.1:5409:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U docpulse -d docpulse"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6309:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Local S3 replacement. The upstream minio/minio images are no longer published, so we use
+  # the Bitnami build of the same MinIO release (it also creates the bucket on start-up).
+  minio:
+    image: bitnamilegacy/minio:2025.4.22
+    environment:
+      MINIO_ROOT_USER: docpulse
+      MINIO_ROOT_PASSWORD: docpulse-secret
+      MINIO_DEFAULT_BUCKETS: docpulse-documents
+      # Browsers upload directly to MinIO with presigned PUT URLs and pdf.js fetches
+      # documents with presigned GET URLs, so the web origin must be allowed.
+      MINIO_API_CORS_ALLOW_ORIGIN: "http://localhost:3009,http://127.0.0.1:3009"
+    ports:
+      - "127.0.0.1:9009:9000"
+      - "127.0.0.1:9019:9001"
+    volumes:
+      - minio-data:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/minio/health/live || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    profiles: ["app"]
+    build:
+      context: ../apps/api
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://docpulse:docpulse@postgres:5432/docpulse
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      S3_ENDPOINT_URL: http://minio:9000
+      # Presigned URLs are opened by the browser, so they must use the host-visible endpoint.
+      S3_PUBLIC_ENDPOINT_URL: http://localhost:9009
+    command: ["sh", "-c", "alembic upgrade head && uvicorn main:app --host 0.0.0.0 --port 8009"]
+    ports:
+      - "127.0.0.1:8009:8009"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  worker:
+    profiles: ["app"]
+    build:
+      context: ../apps/api
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://docpulse:docpulse@postgres:5432/docpulse
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_PUBLIC_ENDPOINT_URL: http://localhost:9009
+    command: ["python", "-m", "celery", "-A", "workers.extraction_worker", "worker", "--loglevel=info", "--concurrency=2", "-Q", "extraction"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  minio-data:

@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: docpulse
+          POSTGRES_PASSWORD: docpulse
+          POSTGRES_DB: docpulse_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U docpulse -d docpulse_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: apps/api
+    env:
+      ENVIRONMENT: test
+      DATABASE_URL: postgresql+asyncpg://docpulse:docpulse@localhost:5432/docpulse_test
+      JWT_SECRET: ci-only-secret-at-least-sixteen-characters
+      AI_PROVIDER: mock
+      S3_ENDPOINT_URL: http://localhost:9009
+      S3_PUBLIC_ENDPOINT_URL: http://localhost:9009
+      AWS_ACCESS_KEY_ID: docpulse
+      AWS_SECRET_ACCESS_KEY: docpulse-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: |
+          docker run -d --name docpulse-ci-minio -p 9009:9000 \
+            -e MINIO_ROOT_USER=docpulse -e MINIO_ROOT_PASSWORD=docpulse-secret \
+            -e MINIO_DEFAULT_BUCKETS=docpulse-documents \
+            bitnamilegacy/minio:2025.4.22
+          for attempt in {1..30}; do
+            if curl -fsS http://localhost:9009/minio/health/live >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - run: pip install -r requirements-dev.txt
+      - run: ruff format --check .
+      - run: ruff check .
+      - run: mypy .
+      - run: pytest -q tests/unit tests/integration
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+
