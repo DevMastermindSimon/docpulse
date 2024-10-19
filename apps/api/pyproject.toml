@@ -1,0 +1,45 @@
+[project]
+name = "docpulse-api"
+version = "0.1.0"
+description = "DocPulse document intelligence API and extraction worker"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "SIM", "RUF", "N", "C4", "PT"]
+ignore = [
+  "S101",   # assert is fine in tests
+  "B008",   # FastAPI Depends() in defaults is idiomatic
+  "RUF012", # SQLAlchemy/Pydantic class attributes
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S311", "S108"]
+"devtools/**" = ["S311"]
+"alembic/**" = ["E501"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+plugins = ["pydantic.mypy"]
+exclude = ["^\\.venv/", "^build/"]
+mypy_path = "."
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = ["pdf2image", "pdf2image.*", "kombu", "kombu.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+markers = [
+  "integration: requires Postgres, Redis and MinIO (docker compose)",
+]
+filterwarnings = ["ignore::DeprecationWarning:botocore.*"]
