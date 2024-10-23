@@ -1,0 +1,5 @@
+"use client";
+import { useState } from "react";
+import { Document, Page, pdfjs } from "react-pdf";
+pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+export default function PdfViewer({url}:{url:string}){const[pages,setPages]=useState(0);const[page,setPage]=useState(1);return <div style={{width:"100%",height:"100%",display:"grid",gridTemplateRows:"auto 1fr",minHeight:650}}><div className="toolbar" style={{padding:12,justifyContent:"center",background:"#202732"}}><button className="btn btn-secondary" disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</button><span className="small">Page {page} of {pages||"…"}</span><button className="btn btn-secondary" disabled={page>=pages} onClick={()=>setPage(p=>p+1)}>Next</button></div><div style={{overflow:"auto",display:"grid",placeItems:"start center",padding:18}}><Document file={url} loading={<span>Loading PDF…</span>} error={<span>Unable to render this PDF.</span>} onLoadSuccess={data=>setPages(data.numPages)}><Page pageNumber={page} width={620} renderTextLayer={false} renderAnnotationLayer={false}/></Document></div></div>}

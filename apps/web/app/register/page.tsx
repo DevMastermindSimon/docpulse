@@ -1,0 +1,10 @@
+"use client";
+import { useMutation } from "@tanstack/react-query";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import toast from "react-hot-toast";
+import { AuthLayout } from "@/components/auth-layout";
+import { SubmitButton } from "@/components/ui";
+import { authApi } from "@/lib/api";
+export default function RegisterPage(){const router=useRouter();const[form,setForm]=useState({organization_name:"",name:"",email:"",password:""});const mutation=useMutation({mutationFn:()=>authApi.register(form),onSuccess:()=>{router.push("/dashboard")},onError:()=>toast.error("Could not create the workspace.")});const set=(key:keyof typeof form,value:string)=>setForm(v=>({...v,[key]:value}));return <AuthLayout><p className="eyebrow">Start extracting</p><h1>Create your workspace</h1><p className="subtle" style={{marginBottom:26}}>Set up a secure organization and build your first schema.</p><form className="form-stack" onSubmit={e=>{e.preventDefault();mutation.mutate()}}><label className="field"><span className="label">Organization</span><input className="input" value={form.organization_name} onChange={e=>set("organization_name",e.target.value)} required minLength={2}/></label><label className="field"><span className="label">Your name</span><input className="input" value={form.name} onChange={e=>set("name",e.target.value)} required/></label><label className="field"><span className="label">Work email</span><input className="input" type="email" value={form.email} onChange={e=>set("email",e.target.value)} required/></label><label className="field"><span className="label">Password</span><input className="input" type="password" value={form.password} onChange={e=>set("password",e.target.value)} required minLength={8}/><span className="small subtle">At least 8 characters with letters and numbers.</span></label><SubmitButton pending={mutation.isPending}>Create workspace</SubmitButton></form><p className="small subtle" style={{marginTop:22}}>Already have an account? <Link href="/login" style={{color:"var(--brand-dark)",fontWeight:700}}>Sign in</Link></p></AuthLayout>}
